@@ -23,3 +23,7 @@ bash openpi_musa_patch/scripts/run_profile.sh
 ```
 
 The launchers use the workspace Python environment by default. Set `VENV_PY` when the environment is elsewhere. Runtime logs, traces, caches, and checkpoints are ignored by Git.
+
+## pi05_libero inference
+
+See [the step-by-step inference guide](inference/README.md). The inference entrypoint uses unmodified official OpenPI and defaults to torch.compile(sample_actions, mode="default"); it does not load training bootstrap or optional training optimizations.
