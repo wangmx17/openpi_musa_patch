@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-patch_root=$(cd "$(dirname "$0")/.." && pwd)
+patch_root=$(cd "$(dirname "$0")/../.." && pwd)
 proj=${OPENPI_ROOT:-$(dirname "$patch_root")/openpi}
 deps="$patch_root/cache/deps"
 mkdir -p "$deps"

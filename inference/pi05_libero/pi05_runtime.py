@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 import subprocess
 
-PATCH_ROOT = Path(__file__).resolve().parents[1]
+PATCH_ROOT = Path(__file__).resolve().parents[2]
 PROJECT_ROOT = Path(os.environ.get("OPENPI_ROOT", PATCH_ROOT.parent / "openpi")).resolve()
 DATA_ROOT = Path(os.environ.get("PI05_DATA_ROOT", PATCH_ROOT / "data")).resolve()
 # These must be set before importing NumPy/Torch.
