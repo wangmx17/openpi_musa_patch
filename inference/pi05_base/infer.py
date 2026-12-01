@@ -3,7 +3,7 @@ from datetime import datetime
 from runtime import ROOT, DATA_ROOT
 
 from pathlib import Path
-import numpy as np,torch,torch_musa
+import numpy as np,torch
 from lerobot.configs.policies import PreTrainedConfig
 from lerobot.policies.pi05 import modeling_pi05 as m
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
@@ -76,10 +76,10 @@ try:policy=m.PI05Policy.from_pretrained(str(a.weights),config=config,local_files
 finally:m.PI05Policy.load_state_dict=original_load
 assert loaded, 'Official loader returned without loading checkpoint'
 (out/'load.json').write_text(json.dumps(loaded))
-config.device='musa'
+config.device='cuda'
 if not torch.musa.is_available():
  raise RuntimeError('MUSA is unavailable; inference requires a MUSA GPU')
-policy=policy.to('musa').eval()
+policy=policy.to('cuda').eval()
 assert all(p.device.type=='musa' for p in policy.parameters()), 'Model parameters are not all on MUSA'
 print('Inference device:',next(policy.parameters()).device,flush=True)
 policy.model.sample_actions=torch.compile(policy.model.sample_actions,mode='default')
@@ -87,17 +87,17 @@ from pyav_compat import apply
 apply()
 dataset=LeRobotDataset('lerobot/libero',root=a.dataset,episodes=[0],video_backend='pyav',revision='a1aaacb7f6cd6ee5fb43120f673cebb0cfea7dd4')
 frame=dict(dataset[0])
-pre,post=make_pre_post_processors(config,str(a.weights),preprocessor_overrides={'device_processor':{'device':'musa'},'tokenizer_processor':{'tokenizer_name':str(a.tokenizer)},'rename_observations_processor':{'rename_map':{'observation.images.image':'observation.images.base_0_rgb','observation.images.image2':'observation.images.left_wrist_0_rgb'}}})
+pre,post=make_pre_post_processors(config,str(a.weights),preprocessor_overrides={'device_processor':{'device':'cuda'},'tokenizer_processor':{'tokenizer_name':str(a.tokenizer)},'rename_observations_processor':{'rename_map':{'observation.images.image':'observation.images.base_0_rgb','observation.images.image2':'observation.images.left_wrist_0_rgb'}}})
 torch.save(frame,out/'frame.pt')
 def call():
  policy.reset()
- torch.manual_seed(0);torch.musa.manual_seed_all(0)
+ torch.manual_seed(0);torch.cuda.manual_seed_all(0)
  with torch.inference_mode():
   batch=pre(dict(frame))
   action=policy.select_action(batch)
   assert action.device.type=='musa', 'Actions were not computed on MUSA'
   return post(action).cpu().numpy()
-torch.musa.synchronize();t=time.perf_counter();first=call();torch.musa.synchronize();cold=time.perf_counter()-t
+torch.cuda.synchronize();t=time.perf_counter();first=call();torch.cuda.synchronize();cold=time.perf_counter()-t
 assert first.shape==(1,32) and np.isfinite(first).all()
 np.save(out/'actions.npy',first)
 ref=first
@@ -105,7 +105,7 @@ for _ in range(a.warmup):call()
 times=[]
 max_difference=0.0
 for i in range(a.iterations):
- torch.musa.synchronize();t=time.perf_counter();act=call();torch.musa.synchronize();times.append((time.perf_counter()-t)*1000)
+ torch.cuda.synchronize();t=time.perf_counter();act=call();torch.cuda.synchronize();times.append((time.perf_counter()-t)*1000)
  assert np.isfinite(act).all() and np.allclose(act,ref,atol=.01,rtol=.01)
  max_difference=max(max_difference,float(np.max(abs(act-ref))))
  print('STEP',i,times[-1],flush=True)
