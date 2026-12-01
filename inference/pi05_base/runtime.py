@@ -9,7 +9,7 @@ DATA_ROOT = Path(os.environ.get("PI05_BASE_DATA", ROOT / "data/pi05_base")).reso
 # TorchCodec's CPU wheel needs a newer C++ runtime than the image provides.
 lib = ROOT / "cache/pi05_base/cxx/lib/libstdc++.so.6"
 if not lib.is_file():
-    raise RuntimeError("Run bash inference/pi05_base/setup.sh first")
+    raise RuntimeError("Missing C++ runtime: follow the dependency installation steps in the pi05_base guide")
 if str(lib) not in os.environ.get("LD_PRELOAD", "").split(":"):
     os.environ["LD_PRELOAD"] = str(lib) + (":" + os.environ["LD_PRELOAD"] if os.environ.get("LD_PRELOAD") else "")
     ffmpeg = ROOT / "cache/pi05_base/ffmpeg/usr/lib/x86_64-linux-gnu"

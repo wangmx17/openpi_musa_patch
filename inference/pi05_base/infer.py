@@ -15,6 +15,11 @@ p.add_argument('--tokenizer',type=Path,default=DATA_ROOT/'tokenizer')
 p.add_argument('--output',type=Path,default=ROOT/'outputs'/datetime.now().strftime('%Y%m%d_%H%M%S'))
 p.add_argument('--iterations',type=int,default=30)
 p.add_argument('--warmup',type=int,default=5)
+p.add_argument('--conv-channels-last', action='store_true', help='Use channels_last for SigLIP patch convolution')
+p.add_argument('--torch-compile-attention-mask', action='store_true', help='Compile make_att_2d_masks')
+p.add_argument('--torch-compile-rmsnorm', action='store_true', help='Compile GemmaRMSNorm.forward')
+p.add_argument('--torch-compile-attention', action='store_true', help='Compile eager_attention_forward')
+p.add_argument('--torch-compile-rope', action='store_true', help='Compile apply_rotary_pos_emb')
 a=p.parse_args()
 if a.iterations<1 or a.warmup<0:p.error('iterations must be positive; warmup must be nonnegative')
 out=a.output;out.mkdir(parents=True,exist_ok=False)
@@ -22,6 +27,32 @@ torch.manual_seed(0);np.random.seed(0)
 config=PreTrainedConfig.from_pretrained(str(a.weights))
 config.device='cpu';config.compile_model=False
 print('Loading pi05_base (FP32, batch=1, chunk=50, denoising=10)',flush=True)
+# Reuse only inference-related Jira paths; never load the training bootstrap.
+optimizations = {
+    'sample_actions_compile': 'default',
+    'conv_channels_last': a.conv_channels_last,
+    'compile_attention_mask': a.torch_compile_attention_mask,
+    'compile_rmsnorm': a.torch_compile_rmsnorm,
+    'compile_attention': a.torch_compile_attention,
+    'compile_rope': a.torch_compile_rope,
+}
+if a.conv_channels_last:
+    import os
+    sys.path.insert(0, str(ROOT))
+    from openpi_musa_patches.conv_layout import apply_from_environment
+    os.environ['OPENPI_CONV_CHANNELS_LAST'] = '1'
+    apply_from_environment()
+if a.torch_compile_attention_mask:
+    m.make_att_2d_masks = torch.compile(m.make_att_2d_masks, backend='inductor', fullgraph=True)
+if a.torch_compile_rmsnorm or a.torch_compile_attention or a.torch_compile_rope:
+    from transformers.models.gemma import modeling_gemma as g
+    if a.torch_compile_rmsnorm:
+        g.GemmaRMSNorm.forward = torch.compile(g.GemmaRMSNorm.forward, backend='inductor', fullgraph=True)
+    for enabled, name in [(a.torch_compile_attention, 'eager_attention_forward'),
+                          (a.torch_compile_rope, 'apply_rotary_pos_emb')]:
+        if enabled:
+            setattr(g, name, torch.compile(getattr(g, name), backend='inductor', fullgraph=True))
+print('Forward settings:', json.dumps(optimizations), flush=True)
 loaded={}
 original_load=m.PI05Policy.load_state_dict
 def checked_load(self,state,strict=True,**kw):
@@ -66,5 +97,5 @@ for i in range(a.iterations):
  assert np.isfinite(act).all() and np.allclose(act,ref,atol=.01,rtol=.01)
  max_difference=max(max_difference,float(np.max(abs(act-ref))))
  print('STEP',i,times[-1],flush=True)
-report={'mean_ms':float(np.mean(times)),'p95_ms':float(np.percentile(times,95)),'hz':1000/np.mean(times),'first_s':cold,'dtype':config.dtype,'latencies':times,'max_abs_difference_from_first':max_difference,'shape':list(first.shape),'timing':'real LIBERO frame -> official preprocess -> reset/select_action (new chunk every call) -> official postprocess/CPU; excludes dataset decoding and model load'}
+report={'mean_ms':float(np.mean(times)),'p95_ms':float(np.percentile(times,95)),'hz':1000/np.mean(times),'first_s':cold,'dtype':config.dtype,'optimizations':optimizations,'latencies':times,'max_abs_difference_from_first':max_difference,'shape':list(first.shape),'timing':'real LIBERO frame -> official preprocess -> reset/select_action (new chunk every call) -> official postprocess/CPU; excludes dataset decoding and model load'}
 (out/'result.json').write_text(json.dumps(report,indent=2));print(report,flush=True)
