@@ -1,1 +1,0 @@
-Converter derived from Physical-Intelligence/openpi commit 215abfb217dbac7d5f1273282331b9b1866c0479, examples/convert_jax_model_to_pytorch.py, under Apache-2.0 (LICENSE.openpi). Changes: checkpoint-local assets and strict inspection of allowed missing heads, plus conversion_load_report.json. No model tensor mapping changes.

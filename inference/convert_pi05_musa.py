@@ -9,7 +9,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from pi05_runtime import DATA_ROOT, prepare_runtime
+from infer_pi05_musa import DATA_ROOT, PROJECT_ROOT, prepare_runtime
 
 
 def main():
@@ -31,7 +31,22 @@ def main():
         parser.error(f"Output already exists; choose a new directory: {output}")
     versions = prepare_runtime()
     import torch
-    from convert_jax_model_to_pytorch import convert_pi0_checkpoint
+    from examples import convert_jax_model_to_pytorch as converter
+    # Scope the loading check to the converter's model class; never edit OpenPI files.
+    model_module = converter.openpi.models_pytorch.pi0_pytorch
+    original_model = model_module.PI0Pytorch
+    class CheckedModel(original_model):
+        def load_state_dict(self, state_dict, strict=True, **kwargs):
+            result = super().load_state_dict(state_dict, strict=strict, **kwargs)
+            allowed = {"paligemma_with_expert.paligemma.lm_head.weight",
+                       "paligemma_with_expert.gemma_expert.lm_head.weight"}
+            if set(result.missing_keys) - allowed or result.unexpected_keys:
+                raise ValueError(f"Incomplete conversion: {result}")
+            if "paligemma_with_expert.paligemma.lm_head.weight" in result.missing_keys:
+                model = self.paligemma_with_expert.paligemma
+                if model.get_output_embeddings().weight is not model.get_input_embeddings().weight:
+                    raise ValueError("PaliGemma output head is not tied to loaded embeddings")
+            return result
     from openpi.training.config import get_config
 
     model_config = dataclasses.replace(
@@ -51,7 +66,18 @@ def main():
     # Publish only a complete output; never overwrite a previous checkpoint.
     with tempfile.TemporaryDirectory(prefix=f".{output.name}-", dir=output.parent) as temporary:
         stage = Path(temporary) / "checkpoint"
-        convert_pi0_checkpoint(str(source), args.precision, str(stage), model_config)
+        # The upstream converter looks for assets in the checkpoint parent.
+        # Expose that layout in a temporary directory rather than patch its source.
+        layout = Path(temporary) / "input"
+        layout.mkdir()
+        checkpoint = layout / "pi05_libero"
+        checkpoint.symlink_to(source, target_is_directory=True)
+        (layout / "assets").symlink_to(source / "assets", target_is_directory=True)
+        model_module.PI0Pytorch = CheckedModel
+        try:
+            converter.convert_pi0_checkpoint(str(checkpoint), args.precision, str(stage), model_config)
+        finally:
+            model_module.PI0Pytorch = original_model
         if not (stage / "model.safetensors").is_file():
             raise RuntimeError("Converter did not produce model.safetensors")
         if not (stage / norm).is_file():

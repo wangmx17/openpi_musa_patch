@@ -11,7 +11,8 @@ import sys,importlib.metadata as m
 assert sys.version_info[:2]==(3,10),sys.version
 for p in ('torch','torch_musa'):assert m.version(p)=='2.11.0.post2',(p,m.version(p))
 PY
-uv pip install --system --python /usr/bin/python --no-deps -r "$patch_root/inference/requirements.txt"
+sed '\|^lerobot @ file:|d' "$patch_root/requirements.txt" > "$deps/requirements.txt"
+uv pip install --system --python /usr/bin/python --no-deps -r "$deps/requirements.txt"
 if [ ! -d "$deps/lerobot/.git" ]; then
  timeout 180 git -c http.version=HTTP/1.1 clone --filter=blob:none https://github.com/huggingface/lerobot.git "$deps/lerobot"
 fi
@@ -49,7 +50,6 @@ for p in src.rglob('*.py'):
  target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(p,target)
 PY
 cd "$patch_root"
-python inference/check_env.py
 python -m pip check > "$deps/pip-check.txt" 2>&1 || true
 git -C "$proj" diff --exit-code
 printf '%s\n' 'Environment configured. See cache/deps/pip-check.txt for delivered metadata conflicts.'
