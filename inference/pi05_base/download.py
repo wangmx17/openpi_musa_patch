@@ -10,7 +10,7 @@ import time
 import zipfile
 import requests
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "cache/pi05_base"
 DATA = Path(os.environ.get("PI05_BASE_DATA", ROOT / "data/pi05_base"))
 MODEL_REV = "6f65a35cc0cf5a9b24054a823804aa70787e7a25"

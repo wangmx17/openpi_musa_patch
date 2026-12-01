@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-patch_root=$(cd "$(dirname "$0")/.." && pwd)
+patch_root=$(cd "$(dirname "$0")/../.." && pwd)
 deps="$patch_root/cache/pi05_base"
 mkdir -p "$deps"
 python - <<'CHECK'
@@ -11,7 +11,7 @@ CHECK
 sed '\|^lerobot @ file:|d' "$patch_root/requirements.txt" > "$deps/requirements.txt"
 uv pip install --system --python /usr/bin/python --no-deps -r "$deps/requirements.txt"
 python -m pip install --no-deps --index-url https://pypi.org/simple zstandard==0.25.0
-python "$patch_root/base_inference/download.py" --sources
+python "$patch_root/inference/pi05_base/download.py" --sources
 tv_sha=2e3d7d67b407f20ac94c5a62fd74aea254902b65
 tv_zip=${TORCHVISION_ZIP:-$patch_root/downloads/torchvision-$tv_sha.zip}
 echo "0dda11c52506c883d99012be5af7fdd3305745431e39443753329bffb048cdc5  $tv_zip" | sha256sum -c -
@@ -47,4 +47,4 @@ apt-get install -y --download-only --no-install-recommends \
 for deb in "$deps/ffmpeg-debs/"*.deb; do
   dpkg-deb -x "$deb" "$deps/ffmpeg"
 done
-printf '%s\n' 'Setup complete. Next: python base_inference/download.py'
+printf '%s\n' 'Setup complete. Next: python inference/pi05_base/download.py'
