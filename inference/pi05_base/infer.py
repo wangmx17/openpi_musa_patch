@@ -24,7 +24,12 @@ a=p.parse_args()
 if a.iterations<1 or a.warmup<0:p.error('iterations must be positive; warmup must be nonnegative')
 out=a.output;out.mkdir(parents=True,exist_ok=False)
 torch.manual_seed(0);np.random.seed(0)
-config=PreTrainedConfig.from_pretrained(str(a.weights))
+# The checkpoint records mps; override it before dataclass initialization.
+# Use the same registry decoder as LeRobot's config parser, without changing the checkpoint.
+import draccus
+config_data=json.loads((a.weights/'config.json').read_text())
+config_data['device']='cpu'
+config=draccus.decode(PreTrainedConfig,config_data)
 config.device='cpu';config.compile_model=False
 print('Loading pi05_base (FP32, batch=1, chunk=50, denoising=10)',flush=True)
 # Reuse only inference-related Jira paths; never load the training bootstrap.
@@ -72,9 +77,15 @@ finally:m.PI05Policy.load_state_dict=original_load
 assert loaded, 'Official loader returned without loading checkpoint'
 (out/'load.json').write_text(json.dumps(loaded))
 config.device='musa'
+if not torch.musa.is_available():
+ raise RuntimeError('MUSA is unavailable; inference requires a MUSA GPU')
 policy=policy.to('musa').eval()
+assert all(p.device.type=='musa' for p in policy.parameters()), 'Model parameters are not all on MUSA'
+print('Inference device:',next(policy.parameters()).device,flush=True)
 policy.model.sample_actions=torch.compile(policy.model.sample_actions,mode='default')
-dataset=LeRobotDataset('lerobot/libero',root=a.dataset,episodes=[0],video_backend='torchcodec',revision='a1aaacb7f6cd6ee5fb43120f673cebb0cfea7dd4')
+from pyav_compat import apply
+apply()
+dataset=LeRobotDataset('lerobot/libero',root=a.dataset,episodes=[0],video_backend='pyav',revision='a1aaacb7f6cd6ee5fb43120f673cebb0cfea7dd4')
 frame=dict(dataset[0])
 pre,post=make_pre_post_processors(config,str(a.weights),preprocessor_overrides={'device_processor':{'device':'musa'},'tokenizer_processor':{'tokenizer_name':str(a.tokenizer)},'rename_observations_processor':{'rename_map':{'observation.images.image':'observation.images.base_0_rgb','observation.images.image2':'observation.images.left_wrist_0_rgb'}}})
 torch.save(frame,out/'frame.pt')
@@ -84,6 +95,7 @@ def call():
  with torch.inference_mode():
   batch=pre(dict(frame))
   action=policy.select_action(batch)
+  assert action.device.type=='musa', 'Actions were not computed on MUSA'
   return post(action).cpu().numpy()
 torch.musa.synchronize();t=time.perf_counter();first=call();torch.musa.synchronize();cold=time.perf_counter()-t
 assert first.shape==(1,32) and np.isfinite(first).all()
