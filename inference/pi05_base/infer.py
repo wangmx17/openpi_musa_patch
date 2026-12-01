@@ -1,8 +1,47 @@
 import argparse,json,time,sys
 from datetime import datetime
-from runtime import ROOT, DATA_ROOT
-
 from pathlib import Path
+import os
+import signal
+import subprocess
+
+
+def run_with_terminal_log():
+    """Capture Python/native stdout and stderr before importing the ML stack."""
+    log_dir = Path(__file__).resolve().parents[2] / 'logs'
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / f"infer_{datetime.now():%Y%m%d_%H%M%S_%f}_{os.getpid()}.log"
+    env = os.environ.copy()
+    env['PI05_LOG_PARENT_PID'] = str(os.getpid())
+    with log_path.open('xb', buffering=0) as log:
+        header = f"[{datetime.now().astimezone().isoformat(timespec='seconds')}] Terminal log: {log_path}\n"
+        print(header, end='', flush=True)
+        log.write(header.encode())
+        with subprocess.Popen([sys.executable, '-u', *sys.argv], env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
+            # Ctrl+C also reaches the child in the same foreground process group.
+            # Keep the collector alive to drain its traceback and remaining output.
+            previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+            try:
+                for line in iter(child.stdout.readline, b''):
+                    stamp = datetime.now().astimezone().isoformat(timespec='milliseconds')
+                    log.write(f"[{stamp}] ".encode() + line)
+                    try:
+                        sys.stdout.buffer.write(line)
+                        sys.stdout.buffer.flush()
+                    except BrokenPipeError:
+                        pass  # Continue saving the log if the output consumer closes.
+                code = child.wait()
+                log.write(f"\n[{datetime.now().astimezone().isoformat(timespec='milliseconds')}] Exit code: {code}\n".encode())
+            finally:
+                signal.signal(signal.SIGINT, previous)
+    return code if code >= 0 else 128 - code
+
+
+if __name__ == '__main__' and os.environ.get('PI05_LOG_PARENT_PID') != str(os.getppid()):
+    raise SystemExit(run_with_terminal_log())
+
+from runtime import ROOT, DATA_ROOT
 import numpy as np,torch
 from lerobot.configs.policies import PreTrainedConfig
 from lerobot.policies.pi05 import modeling_pi05 as m
