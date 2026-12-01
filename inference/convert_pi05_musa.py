@@ -9,7 +9,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from infer_pi05_musa import DATA_ROOT, PROJECT_ROOT, prepare_runtime
+from pi05_runtime import DATA_ROOT, prepare_runtime
 
 
 def main():
