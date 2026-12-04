@@ -149,4 +149,4 @@ for i in range(a.iterations):
  max_difference=max(max_difference,float(np.max(abs(act-ref))))
  print('STEP',i,times[-1],flush=True)
 report={'mean_ms':float(np.mean(times)),'p95_ms':float(np.percentile(times,95)),'hz':1000/np.mean(times),'first_s':cold,'dtype':config.dtype,'optimizations':optimizations,'latencies':times,'max_abs_difference_from_first':max_difference,'shape':list(first.shape),'timing':'real LIBERO frame -> official preprocess -> reset/select_action (new chunk every call) -> official postprocess/CPU; excludes dataset decoding and model load'}
-(out/'result.json').write_text(json.dumps(report,indent=2));print(report,flush=True)
+(out/'result.json').write_text(json.dumps(report,indent=2))
